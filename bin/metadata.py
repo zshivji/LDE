@@ -261,9 +261,15 @@ def get_plot_data(final_file, clusters_file, operon_dir):
                 annot.loc[seq.id, 'end'] = int(seq.description.split('# ')[2])
                 annot.loc[seq.id, 'orientation'] = int(seq.description.split('# ')[3])
 
-        # for diazoDB annotated nif genes, replace with diazoDB results
-            # accounts for incorrect annotations from microbeannotator (e.g. anfH annotated as nifH)
-        annot.loc[row.protein, 'gene'] = row.gene
+        # Prefer the assigned PQQ family (XoxF/MxaF/ExaF) for the detected
+        # protein. Without a group, preserve a real MicrobeAnnotator KO gene
+        # call; use the pipeline's generic gene call only when MicrobeAnnotator
+        # did not provide one.
+        group = row.get('Group', '')
+        group = str(group).strip() if pd.notna(group) else ''
+        microbe_gene = annot.loc[row.protein, 'ko_number'] if row.protein in annot.index else ''
+        microbe_gene = str(microbe_gene).strip() if pd.notna(microbe_gene) else ''
+        annot.loc[row.protein, 'gene'] = group or microbe_gene or row.gene
         annot.loc[row.protein, 'start'] = int(row.Location.split('-')[0])
         annot.loc[row.protein, 'end'] = int(row.Location.split('-')[1])
         annot.loc[row.protein, 'orientation'] = row.Orientation
@@ -466,16 +472,18 @@ def main() -> None:
         )
 
     if args.data:
+        # Group assignment must happen before plot data is assembled so the
+        # detected PQQ gene can be labeled with its family instead of "pqq".
+        get_group(final_file=args.final_file,
+            clusters_file=args.clusters_file,
+            external=args.external)
+
         print("Pulling operon organization data from MicrobeAnnotator output", flush=True)
         gene_data = get_plot_data(
             final_file=args.final_file,
             clusters_file=args.clusters_file,
             operon_dir=args.operon_dir,
         )
-
-        get_group(final_file=args.final_file,
-            clusters_file=args.clusters_file,
-            external=args.external) # make sure nif group info is appended to nif_final.csv and nif_clusters.csv
         results = pd.read_csv(args.clusters_file)
 
         print("Exporting operon organization to operon-org-plot-data.csv", flush=True)
